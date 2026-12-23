@@ -8,21 +8,6 @@
 
 > 非官方工具，与 Google 无关。脚本会修改客户端安装目录里的文件，不在官方支持范围内，请自行判断是否使用。
 
-## 原版脚本为何在 2.43.0 失效
-
-对比 Antigravity 2.43.0 的 `language_server.exe` 内置 `main.js`（共内置 30 份语言文件，`en.json` 和 `zh-CN.json` 各 **7577 条**文案，键名一一对应），2.43.0 相比 2.42.0 主要有以下变化：
-
-1. **初始化语法变了**：原版脚本只匹配 `enabled: someFn(...)` 这种直接函数调用；2.43.0 改为先赋值给变量再传入初始化对象：
-   ```js
-   fa=U6e(U,aa,ja), ...
-   let ua=q7e({enabled:fa,storageService:aa(),appConfigLocale:window.__APP_CONFIG__?.locale||void 0,autoSwitchMode:"post_tos"})
-   ```
-   因此原版脚本会提示「找不到语言开关」。本脚本同时兼容变量和函数调用两种写法，并将该初始化 Promise 一并替换为 `Promise.resolve(!0)`。
-2. **新增响应式监听会回退英文**：2.43.0 新增了 `V6e` 监听 `getExperimentEnabledProvider("enable-i18n")`。如果只把启动时的 `enabled` 改成 `!0`，实验开关返回 `false` 后仍会调用 `ua.setEnabled(false)` 并重新拉取英文包 `en.json`，界面会退回英文。本脚本会同步锁定该监听值为 `!0`。
-3. **设置页语言下拉框门控**：`i18n:{feature:{enabled:!1},...}` 原本依赖 `enable-i18n` 实验开关；本脚本将基础值改为 `!0`，使 **设置 → 外观 → 语言（Settings → Appearance → Language）** 下拉菜单直接可见（仍保留对 `GeminiApp` 与 `cli-hosted-session` 的原有覆盖）。
-
-`resources\app\dist\languageServer.js` 的注入点未变，沿用仅给本机 `language_server.exe` 添加 `--locale zh-CN --web_bundle_path ...` 的做法（不影响 WSL 和远程 SSH）。
-
 ## 适用范围
 
 - Windows 10 / 11（64 位）
