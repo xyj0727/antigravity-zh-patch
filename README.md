@@ -4,14 +4,14 @@
 
 使用客户端**自带的官方中文语言包**，本仓库不包含任何翻译文件。
 
-仿照 [a3974892-cmd/Antigravity-ZH](https://github.com/a3974892-cmd/Antigravity-ZH) 思路编写，**已适配 Antigravity 2.43.0**（同时兼容 2.41.1 / 2.42.0）。
+仿照 [a3974892-cmd/Antigravity-ZH](https://github.com/a3974892-cmd/Antigravity-ZH) 思路编写，**已适配 Antigravity 2.43.1**（同时兼容 2.41.1 / 2.42.0 / 2.43.0）。
 
 > 非官方工具，与 Google 无关。脚本会修改客户端安装目录里的文件，不在官方支持范围内，请自行判断是否使用。
 
 ## 适用范围
 
 - Windows 10 / 11（64 位）
-- Antigravity 桌面客户端（2.43.0 实测，兼容 2.41.1 / 2.42.0）
+- Antigravity 桌面客户端（2.43.1 实测，兼容 2.41.1 / 2.42.0 / 2.43.0）
 - 不联网，无需安装 Node.js 或 Python，仅使用系统自带的 PowerShell
 
 ## 使用方法
@@ -65,7 +65,7 @@ uninstall-zh.cmd        一键卸载并恢复官方英文
 README.md               说明文档
 tools/
   common.ps1            安装与卸载共用函数
-  install-zh.ps1        安装脚本（适配 2.43.0）
+  install-zh.ps1        安装脚本（适配 2.43.1）
   uninstall-zh.ps1      卸载还原脚本
 ```
 

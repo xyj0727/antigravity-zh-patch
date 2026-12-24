@@ -19,7 +19,7 @@ Write-Host ''
 Write-Host '=========================================' -ForegroundColor Cyan
 Write-Host '  Antigravity 简体中文界面（安装）' -ForegroundColor Cyan
 Write-Host '  使用客户端自带的官方中文语言包' -ForegroundColor Cyan
-Write-Host '  已适配 Antigravity 2.43.0（兼容 2.41.1 / 2.42.0）' -ForegroundColor Cyan
+Write-Host '  已适配 Antigravity 2.43.1（兼容 2.41.1 / 2.42.0 / 2.43.0）' -ForegroundColor Cyan
 Write-Host '=========================================' -ForegroundColor Cyan
 Write-Host ''
 
@@ -198,64 +198,44 @@ foreach ($need in @('index.html', 'main.js', 'i18n\zh-CN.json')) {
 }
 Write-Host '  界面资源：OK' -ForegroundColor DarkGray
 
-# ---------- 5. 强制开启官方 i18n 开关（适配 2.43.0） ----------
-# 2.43.0 相比 2.42.0 的两处关键变化：
+# ---------- 5. 强制开启官方 i18n 开关（适配 2.43.0 / 2.43.1） ----------
+# 2.43.0 相比 2.42.0 的变化：
 #   1) 初始化对象从 enabled:someFn(...) 变成先赋值给变量 fa=U6e(U,aa,ja)，再传 enabled:fa
 #   2) 新增响应式监听 V6e(...getExperimentEnabledProvider("enable-i18n")...)，
 #      当实验开关返回 false 时会调用 ua.setEnabled(false) 把界面切回英文
-# 此外可选将 i18n:{feature:{enabled:!1}...} 改为 !0，使 Settings -> Appearance -> Language 选项可见。
+# 2.43.1 相比 2.43.0 的变化：
+#   1) 设置页语言组件 z6e 也出现 appConfigLocale:window.__APP_CONFIG__?.locale（但不含 enabled 字段）
+#   2) 响应式监听重构为 t7e / v7e，赋值形式变为 C=(E=z?F:void 0)??C;
+#   3) 语言解析辅助函数名可能随压缩变化（如 2.43.0 为 T7，2.43.1 为 S7）
+# 此外将 i18n:{feature:{enabled:!1}...} 改为 !0，使 Settings -> Appearance -> Language 选项可见。
 function Set-I18nEnabled {
     param([string]$Path, [bool]$ForceZhCN = $false)
     $t = [IO.File]::ReadAllText($Path)
     $details = New-Object System.Collections.Generic.List[string]
     $changed = $false
 
-    # 5.1 定位 q7e({ enabled: ..., appConfigLocale: window.__APP_CONFIG__?.locale ... })
+    # 5.1 定位含 enabled 属性的 appConfigLocale 初始化对象（过滤掉 2.43.1 z6e 中的只读调用）
     $anchors = [regex]::Matches($t, '\bappConfigLocale\s*:\s*window\.__APP_CONFIG__\?\.locale\b')
     if ($anchors.Count -eq 0) { return [pscustomobject]@{ Status = 'notfound'; Details = @('找不到 appConfigLocale 初始化锚点') } }
-    if ($anchors.Count -gt 1) { return [pscustomobject]@{ Status = 'ambiguous'; Details = @('找到多个 appConfigLocale 初始化锚点') } }
-    $idx = $anchors[0].Index
 
-    $lower = [Math]::Max(0, $idx - 1024)
-    $upper = [Math]::Min($t.Length, $idx + 1024)
-    $depth = 0; $open = -1
-    for ($i = $idx - 1; $i -ge $lower; $i--) {
-        $ch = $t[$i]
-        if ($ch -eq '}') { $depth++ }
-        elseif ($ch -eq '{') {
-            if ($depth -eq 0) { $open = $i; break } else { $depth-- }
+    $candidates = New-Object System.Collections.Generic.List[object]
+    foreach ($anchor in $anchors) {
+        $idx = $anchor.Index
+        $lower = [Math]::Max(0, $idx - 1024)
+        $upper = [Math]::Min($t.Length, $idx + 1024)
+        $depth = 0; $open = -1
+        for ($i = $idx - 1; $i -ge $lower; $i--) {
+            $ch = $t[$i]
+            if ($ch -eq '}') { $depth++ }
+            elseif ($ch -eq '{') {
+                if ($depth -eq 0) { $open = $i; break } else { $depth-- }
+            }
         }
-    }
-    if ($open -lt 0) { return [pscustomobject]@{ Status = 'notfound'; Details = @('找不到初始化配置对象起点') } }
+        if ($open -lt 0) { continue }
 
-    $p = 0; $b = 0; $cD = 0; $inStr = $false; $q = [char]0; $close = -1
-    for ($i = $open + 1; $i -lt $upper; $i++) {
-        $ch = $t[$i]
-        if ($inStr) {
-            if ($ch -eq '\') { $i++ }
-            elseif ($ch -eq $q) { $inStr = $false }
-            continue
-        }
-        if ($ch -eq '"' -or $ch -eq "'") { $inStr = $true; $q = $ch; continue }
-        if ($ch -eq '(') { $p++; continue }
-        if ($ch -eq ')') { $p--; continue }
-        if ($ch -eq '[') { $b++; continue }
-        if ($ch -eq ']') { $b--; continue }
-        if ($ch -eq '{') { $cD++; continue }
-        if ($ch -eq '}') {
-            if ($p -eq 0 -and $b -eq 0 -and $cD -eq 0) { $close = $i; break }
-            $cD--; continue
-        }
-    }
-    if ($close -le $idx) { return [pscustomobject]@{ Status = 'notfound'; Details = @('找不到初始化配置对象终点') } }
-
-    $obj = $t.Substring($open + 1, $close - $open - 1)
-    $start = 0; $p = 0; $b = 0; $cD = 0; $inStr = $false; $q = [char]0
-    $valStart = -1; $valEnd = -1
-    for ($i = 0; $i -le $obj.Length; $i++) {
-        $atEnd = ($i -eq $obj.Length)
-        if (-not $atEnd) {
-            $ch = $obj[$i]
+        $p = 0; $b = 0; $cD = 0; $inStr = $false; $q = [char]0; $close = -1
+        for ($i = $open + 1; $i -lt $upper; $i++) {
+            $ch = $t[$i]
             if ($inStr) {
                 if ($ch -eq '\') { $i++ }
                 elseif ($ch -eq $q) { $inStr = $false }
@@ -267,21 +247,54 @@ function Set-I18nEnabled {
             if ($ch -eq '[') { $b++; continue }
             if ($ch -eq ']') { $b--; continue }
             if ($ch -eq '{') { $cD++; continue }
-            if ($ch -eq '}') { $cD--; continue }
-        }
-        if ($atEnd -or ($ch -eq ',' -and $p -eq 0 -and $b -eq 0 -and $cD -eq 0)) {
-            $seg = $obj.Substring($start, $i - $start)
-            $ci = $seg.IndexOf(':')
-            if ($ci -ge 0 -and $seg.Substring(0, $ci).Trim() -eq 'enabled') {
-                if ($valStart -ge 0) { return [pscustomobject]@{ Status = 'ambiguous'; Details = @('初始化对象里存在多个 enabled 字段') } }
-                $valStart = $start + $ci + 1; $valEnd = $i
+            if ($ch -eq '}') {
+                if ($p -eq 0 -and $b -eq 0 -and $cD -eq 0) { $close = $i; break }
+                $cD--; continue
             }
-            $start = $i + 1
+        }
+        if ($close -le $idx) { continue }
+
+        $obj = $t.Substring($open + 1, $close - $open - 1)
+        $start = 0; $p = 0; $b = 0; $cD = 0; $inStr = $false; $q = [char]0
+        $valStart = -1; $valEnd = -1; $dupEnabled = $false
+        for ($i = 0; $i -le $obj.Length; $i++) {
+            $atEnd = ($i -eq $obj.Length)
+            if (-not $atEnd) {
+                $ch = $obj[$i]
+                if ($inStr) {
+                    if ($ch -eq '\') { $i++ }
+                    elseif ($ch -eq $q) { $inStr = $false }
+                    continue
+                }
+                if ($ch -eq '"' -or $ch -eq "'") { $inStr = $true; $q = $ch; continue }
+                if ($ch -eq '(') { $p++; continue }
+                if ($ch -eq ')') { $p--; continue }
+                if ($ch -eq '[') { $b++; continue }
+                if ($ch -eq ']') { $b--; continue }
+                if ($ch -eq '{') { $cD++; continue }
+                if ($ch -eq '}') { $cD--; continue }
+            }
+            if ($atEnd -or ($ch -eq ',' -and $p -eq 0 -and $b -eq 0 -and $cD -eq 0)) {
+                $seg = $obj.Substring($start, $i - $start)
+                $ci = $seg.IndexOf(':')
+                if ($ci -ge 0 -and $seg.Substring(0, $ci).Trim() -eq 'enabled') {
+                    if ($valStart -ge 0) { $dupEnabled = $true }
+                    $valStart = $start + $ci + 1; $valEnd = $i
+                }
+                $start = $i + 1
+            }
+        }
+        if ($dupEnabled) { return [pscustomobject]@{ Status = 'ambiguous'; Details = @('初始化对象里存在多个 enabled 字段') } }
+        if ($valStart -ge 0) {
+            $candidates.Add([pscustomobject]@{ Open = $open; Close = $close; ValStart = $valStart; ValEnd = $valEnd; Value = $obj.Substring($valStart, $valEnd - $valStart).Trim() })
         }
     }
-    if ($valStart -lt 0) { return [pscustomobject]@{ Status = 'notfound'; Details = @('初始化对象里找不到 enabled 字段') } }
 
-    $value = $obj.Substring($valStart, $valEnd - $valStart).Trim()
+    if ($candidates.Count -eq 0) { return [pscustomobject]@{ Status = 'notfound'; Details = @('找不到含 enabled 字段的 appConfigLocale 初始化对象') } }
+    if ($candidates.Count -gt 1) { return [pscustomobject]@{ Status = 'ambiguous'; Details = @("找到多个含 enabled 字段的 appConfigLocale 初始化对象（$($candidates.Count) 个）") } }
+
+    $cand = $candidates[0]
+    $open = $cand.Open; $valStart = $cand.ValStart; $valEnd = $cand.ValEnd; $value = $cand.Value
     $enabledIdent = ''
     if ($value -in @('!0', 'true')) {
         $details.Add('init.enabled 已是 !0')
@@ -293,7 +306,6 @@ function Set-I18nEnabled {
         $details.Add("init.enabled 已由函数调用改为 !0")
     } elseif ($value -match '^[\w$]+$') {
         $enabledIdent = $value
-        # 校验该变量就在附近被赋值为 Promise/函数调用结果，避免误改
         $ctxStart = [Math]::Max(0, $open - 512)
         $ctx = $t.Substring($ctxStart, $open - $ctxStart)
         $escId = [regex]::Escape($enabledIdent)
@@ -322,23 +334,35 @@ function Set-I18nEnabled {
         return [pscustomobject]@{ Status = 'notfound'; Details = @("无法识别的 enabled 取值：$value") }
     }
 
-    # 5.2 2.43.0 响应式监听：防止实验开关返回 false 后把 i18n 关回英文
+    # 5.2 2.43.0 / 2.43.1 响应式监听：防止实验开关返回 false 后把 i18n 关回英文
     $watchers = [regex]::Matches($t, 'getExperimentEnabledProvider\("enable-i18n"\)')
     if ($watchers.Count -eq 1) {
         $wIdx = $watchers[0].Index
-        $wLen = [Math]::Min(1200, $t.Length - $wIdx)
+        $wLen = [Math]::Min(1400, $t.Length - $wIdx)
         $wSlice = $t.Substring($wIdx, $wLen)
-        $zPat = '(\bvar\s+[\w$]+)\s*=\s*\(\s*[\w$]+\s*&&\s*[\w$]+\s*\?\s*[\w$]+\([^)]*\)\s*\?\.\[\s*"enable-i18n"\s*\]\s*:\s*void 0\s*\)\s*\?\?\s*[\w$]+\s*;'
-        $zm = [regex]::Matches($wSlice, $zPat)
-        if ($zm.Count -eq 1) {
-            $m = $zm[0]
+        # 2.43.0 (V6e): var z=(y&&C?Ak(C,!0)?.["enable-i18n"]:void 0)??x;
+        $zPat2430 = '(\bvar\s+[\w$]+)\s*=\s*\(\s*[\w$]+\s*&&\s*[\w$]+\s*\?\s*[\w$]+\([^)]*\)\s*\?\.\[\s*"enable-i18n"\s*\]\s*:\s*void 0\s*\)\s*\?\?\s*[\w$]+\s*;'
+        # 2.43.1 (t7e): C=(E=z?F:void 0)??C;
+        $zPat2431 = '(\b[\w$]+)\s*=\s*\(\s*[\w$]+\s*=\s*[\w$]+\s*\?\s*[\w$]+\s*:\s*void 0\s*\)\s*\?\?\s*\1\s*;'
+        $zm0 = [regex]::Matches($wSlice, $zPat2430)
+        $zm1 = [regex]::Matches($wSlice, $zPat2431)
+        if ($zm0.Count -eq 1) {
+            $m = $zm0[0]
             $absStart = $wIdx + $m.Index
             $absEnd   = $absStart + $m.Length
             $replacement = $m.Groups[1].Value + '=!0;'
             $t = $t.Substring(0, $absStart) + $replacement + $t.Substring($absEnd)
             $changed = $true
-            $details.Add('已锁定 enable-i18n 响应式监听为 !0（防止实验开关回退英文）')
-        } elseif ($wSlice -match '\bvar\s+[\w$]+\s*=\s*!0\s*;[\w$]+\s*!==\s*[\w$]+\s*&&') {
+            $details.Add('已锁定 enable-i18n 响应式监听为 !0（2.43.0 V6e）')
+        } elseif ($zm1.Count -eq 1) {
+            $m = $zm1[0]
+            $absStart = $wIdx + $m.Index
+            $absEnd   = $absStart + $m.Length
+            $replacement = $m.Groups[1].Value + '=!0;'
+            $t = $t.Substring(0, $absStart) + $replacement + $t.Substring($absEnd)
+            $changed = $true
+            $details.Add('已锁定 enable-i18n 响应式监听为 !0（2.43.1 t7e）')
+        } elseif ($wSlice -match '(?:\bvar\s+)?[\w$]+\s*=\s*!0\s*;[\s\S]{0,180}[\w$]+\s*!==\s*[\w$]+\s*&&') {
             $details.Add('enable-i18n 响应式监听已锁定为 !0')
         } else {
             return [pscustomobject]@{ Status = 'notfound'; Details = @('检测到 enable-i18n 响应式监听，但未能唯一匹配赋值表达式') }
@@ -360,15 +384,16 @@ function Set-I18nEnabled {
 
     # 5.4 可选：强制优先使用 appConfigLocale（即使本地曾经保存过英文偏好）
     if ($ForceZhCN) {
-        $prioPat = 'if\(c\|\|\(c=T7\(a\.persistedLocale,b\)\)\|\|\(c=T7\(a\.appConfigLocale,b\)\)\)return c;'
+        $prioPat = 'if\(c\|\|\(c=([\w$]+)\(a\.persistedLocale,b\)\)\|\|\(c=\1\(a\.appConfigLocale,b\)\)\)return c;'
         $pm = [regex]::Matches($t, $prioPat)
         if ($pm.Count -eq 1) {
             $m = $pm[0]
-            $rep = 'if(c||(c=T7(a.appConfigLocale,b))||(c=T7(a.persistedLocale,b)))return c;'
+            $fn = $m.Groups[1].Value
+            $rep = "if(c||(c=$fn(a.appConfigLocale,b))||(c=$fn(a.persistedLocale,b)))return c;"
             $t = $t.Substring(0, $m.Index) + $rep + $t.Substring($m.Index + $m.Length)
             $changed = $true
             $details.Add('已启用强制语言优先级：appConfigLocale（zh-CN）优先于 persistedLocale')
-        } elseif ($t -match 'if\(c\|\|\(c=T7\(a\.appConfigLocale,b\)\)\|\|\(c=T7\(a\.persistedLocale,b\)\)\)return c;') {
+        } elseif ($t -match 'if\(c\|\|\(c=[\w$]+\(a\.appConfigLocale,b\)\)\|\|\(c=[\w$]+\(a\.persistedLocale,b\)\)\)return c;') {
             $details.Add('强制语言优先级已生效')
         }
     }
